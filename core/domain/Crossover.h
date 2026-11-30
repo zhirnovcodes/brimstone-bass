@@ -61,9 +61,13 @@ private:
         const float v3 = x - s.ic2;
         v1 = a1_ * s.ic1 + a2_ * v3;
         v2 = s.ic2 + a2_ * s.ic1 + a3_ * v3;
-        s.ic1 = 2.0f * v1 - s.ic1;
-        s.ic2 = 2.0f * v2 - s.ic2;
+        s.ic1 = flush(2.0f * v1 - s.ic1);
+        s.ic2 = flush(2.0f * v2 - s.ic2);
     }
+
+    // A decaying state turns denormal, and denormal arithmetic is many times slower on x86 (wasm too).
+    // Below 1e-15 (-300 dB) it is silence anyway.
+    static float flush(float x) { return (x > -1.0e-15f && x < 1.0e-15f) ? 0.0f : x; }
 
     float lowpass(State& s, float x) const {
         float v1, v2;

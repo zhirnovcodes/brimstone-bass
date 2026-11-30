@@ -147,8 +147,11 @@ private:
 
     float normalized(int index) const;
 
+    double bpm_ = 120.0;
     double sampleRate_;
     float dt_;
+    double frameSeconds_; // 1 / sampleRate_
+    double beatStep_;     // beats per frame at bpm_
     Voice voices_[kVoices];
     std::uint64_t ageCounter_ = 0;
     bool sustainPedal_ = false;
@@ -184,7 +187,6 @@ private:
     int eventCount_ = 0;
     int tickLeft_ = 0;
 
-    double bpm_ = 120.0;
     double beat_ = 0.0;
     bool playing_ = false;
 };

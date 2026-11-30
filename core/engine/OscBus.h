@@ -11,12 +11,18 @@
 // The gate fades the bus in and out over 5 ms. Turning the oscillator on or off, changing its sample or its
 // effect order "resets effects": the gate closes, the crossover, Unison and the chain are reset at silence, then
 // it reopens.
+//
+// A bus whose input and output have been silent for kIdleSeconds, with every effect stopped (ChainStage.h),
+// sleeps: it returns silence without running anything. Its filter states are below -120 dB by then, so it
+// wakes on the next audible input from where it stopped, without a reset.
 
 #include "ChainStage.h"
 #include "Crossover.h"
 #include "ParamMap.h"
 
 #include <ivandaw/fx.h>
+
+#include <cmath>
 
 namespace bb {
 
@@ -30,7 +36,9 @@ public:
     PanGains pan;                     // on the highs only
     float vol = 1.0f;                 // on the whole oscillator, after the bands are summed
 
-    explicit OscBus(double sampleRate) : crossover_(sampleRate), unison_(sampleRate), chain_(sampleRate, fx) {
+    explicit OscBus(double sampleRate)
+        : crossover_(sampleRate), unison_(sampleRate), chain_(sampleRate, fx),
+          sleepFrames_(static_cast<int>(kIdleSeconds * sampleRate)) {
         unison.type = ivandaw::fx::UnisonType::Detune;
         unison.voices = 0;
     }
@@ -63,6 +71,8 @@ public:
     bool silent() const { return !on_ && gate_ == 0.0f && !resetPending_; }
 
     // True once, right after a reset happened (the engine swaps samples then).
+    bool asleep() const { return quiet_ >= sleepFrames_; }
+
     bool takeJustReset() {
         const bool was = justReset_;
         justReset_ = false;
@@ -87,9 +97,14 @@ public:
             }
             resetPending_ = false;
             justReset_ = true;
+            quiet_ = 0;
         }
         if (gate_ == 0.0f) {
             return {};
+        }
+        const bool loud = audible(in);
+        if (!loud && quiet_ >= sleepFrames_) {
+            return {}; // asleep
         }
         const Crossover::Bands bands = crossover_.process(in);
         Sample high = bands.high;
@@ -97,6 +112,11 @@ public:
             high = unison_.Apply(unison, high, dt);
         }
         high = chain_.Apply(high, dt);
+        if (loud || std::fabs(bands.low) > kSilence || audible(high) || !chain_.allIdle()) {
+            quiet_ = 0;
+        } else {
+            ++quiet_;
+        }
         const float g = vol * gate_;
         return {(bands.low + high.l * pan.l) * g, (bands.low + high.r * pan.r) * g};
     }
@@ -109,6 +129,8 @@ private:
     bool on_ = true;
     bool resetPending_ = false;
     bool justReset_ = false;
+    int sleepFrames_;
+    int quiet_ = 0; // frames the bus has been silent with every effect stopped
     int pendingOrder_[kEffectCount] = {};
     bool hasPendingOrder_ = false;
 };

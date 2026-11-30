@@ -418,6 +418,51 @@ void lowPassFilter() {
 
 } // namespace
 
+// Reverb and delay mixes go 0 -> 0.5 while a note holds: the effects fade in over the mix glide, no click.
+// The difference between that render and one that keeps the mixes at 0 is what the effects add.
+void mixChangeWhilePlaying() {
+    const int change = 188 * 128; // a block boundary: setParam applies from the block it is called before
+    const int frames = 72000;
+    auto setup = [](Engine& en) {
+        en.setParam(param::osc2On, 0.0);
+        en.setParam(param::reverbDw1, 0.0);
+        en.setParam(param::delayDw1, 0.0);
+        en.setParam(param::reverbFeedback1, 0.4);
+    };
+    auto script = [change](bool turnUp) {
+        return [change, turnUp](Engine& en, int s, int n) {
+            at(0, s, n, [&](int f) { en.midi(f, 0x90, 72, 100); });
+            if (turnUp) {
+                at(change, s, n, [&](int) {
+                    en.setParam(param::reverbDw1, 0.5);
+                    en.setParam(param::delayDw1, 0.5);
+                });
+            }
+        };
+    };
+    auto a = makeEngine();
+    setup(*a);
+    const Render still = render(*a, frames, 128, script(false));
+    auto b = makeEngine();
+    setup(*b);
+    const Render moved = render(*b, frames, 128, script(true));
+    float before = 0.0f, firstMs = 0.0f, later = 0.0f;
+    for (int i = 0; i < frames; ++i) {
+        const float d = std::max(std::fabs(moved.l[i] - still.l[i]), std::fabs(moved.r[i] - still.r[i]));
+        if (i < change) {
+            before = std::max(before, d);
+        } else if (i < change + 48) {
+            firstMs = std::max(firstMs, d);
+        } else {
+            later = std::max(later, d);
+        }
+    }
+    NOTE("mix 0 -> 0.5: effects add %.5f in the first ms, %.4f later\n", firstMs, later);
+    CHECK(before == 0.0f);
+    CHECK(later > 0.01f);
+    CHECK(firstMs < 0.1f * later); // the mix glides in over 20 ms
+}
+
 void engineTests() {
     noteOnOff();
     pitch();
@@ -431,4 +476,5 @@ void engineTests() {
     releaseTail();
     monoBass();
     lowPassFilter();
+    mixChangeWhilePlaying();
 }

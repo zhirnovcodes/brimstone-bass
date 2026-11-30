@@ -113,6 +113,11 @@ target_include_directories(bb_engine PUBLIC
 )
 target_link_libraries(bb_engine PUBLIC ivandaw::engine_core)
 bb_core_flags(bb_engine)
+if(EMSCRIPTEN)
+    # WebAssembly SIMD: every browser that runs AudioWorklets has it. No fast-math, so results stay bit-exact.
+    target_compile_options(bb_engine PRIVATE -msimd128)
+    target_compile_options(ivandaw_engine_core PRIVATE -msimd128)
+endif()
 
 if(EMSCRIPTEN)
     # Standalone module for the AudioWorklet: instantiated directly, no Emscripten JS glue.
@@ -121,7 +126,7 @@ if(EMSCRIPTEN)
     bb_core_flags(brimstone-bass)
     set_target_properties(brimstone-bass PROPERTIES SUFFIX ".wasm")
     target_link_options(brimstone-bass PRIVATE
-        -O2
+        -O3
         --no-entry
         -sSTANDALONE_WASM
         -sALLOW_MEMORY_GROWTH

@@ -40,6 +40,7 @@ note -> octave, + detune Hz -> SamplePlayer (attack piece, loop on repeat, tail 
 | `presets/` | the plugin's presets (`<name>.brimstone`: state JSON + name); edited only from the localhost dev page's preset panel |
 | `hosts/plugin/` | JUCE processor, state JSON (same as web), editor (web view), `ui/index.html` |
 | `tests/` | `bb_tests` (core); `plugin/` `bb_plugin_tests` (JUCE host) |
+| `tools/bench/` | `bench.mjs`: audio-thread cost of the wasm in Node, preset AllInstruments; `--baseline old.wasm` compares |
 
 ## Commands
 
@@ -53,6 +54,7 @@ cmake --build build/web --target brimstone-bass
 pnpm install
 pnpm --filter @brimstone-bass/web build:daw
 pnpm --filter @brimstone-bass/web dev   # http://localhost:5280/ (plugin, keyboard A–K) · /preview.html (skin only)
+node tools/bench/bench.mjs --baseline old.wasm   # ms per 128-frame block, before / after, and render differences
 # JUCE plugin (Windows / macOS; -DBB_PLUGIN=OFF skips it). Reuses the local JUCE checkout instead of downloading:
 cmake -S . -B build/vst -G "Visual Studio 17 2022" -DFETCHCONTENT_SOURCE_DIR_JUCE=C:/Work/Beatality/third_party/JUCE
 cmake --build build/vst --config Release --target bb_plugin_tests BrimstoneBass_VST3 BrimstoneBass_Standalone -- -m:1 -p:CL_MPCount=2
@@ -68,6 +70,8 @@ cmake --build build/vst --config Release --target bb_plugin_tests BrimstoneBass_
 - Every note-on gets a note-off path (stop, CC 120/123, `setState`, dispose).
 - Every sound start, stop or change gets a fade.
 - No allocation, lock or log in `Engine::process`.
+- Every decaying state flushes denormals (below 1e-15 is 0): a tail of denormals costs ~25x a playing note.
+- An effect that can't be heard doesn't run (mix 0, or input and tail silent); a silent bus sleeps.
 - Below 120 Hz the bass is mono and dry: nothing after the crossover may touch the low band.
 - You cannot hear. Every check says exactly what Ivan should listen for.
 - Branch, PR to `master`. ivan-daw is changed only in its own session.
