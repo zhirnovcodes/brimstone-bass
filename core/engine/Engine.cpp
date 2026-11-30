@@ -52,6 +52,8 @@ float guard(float x) {
 Engine::Engine(double sampleRate, std::uint32_t seed)
     : sampleRate_(sampleRate > 0.0 ? sampleRate : 48000.0),
       dt_(static_cast<float>(1.0 / sampleRate_)),
+      frameSeconds_(1.0 / sampleRate_),
+      beatStep_(bpm_ / 60.0 / sampleRate_),
       bus0_(sampleRate_),
       bus1_(sampleRate_),
       lfo_{Lfo(seed ^ 0xA5A5A5A5u), Lfo(seed * 2654435761u + 1u), Lfo(seed * 2246822519u + 3u)} {
@@ -158,6 +160,7 @@ bool Engine::handle(const Event& e) {
     case EventKind::Transport:
         if (e.transport.bpm > 0.0 && std::isfinite(e.transport.bpm)) {
             bpm_ = e.transport.bpm;
+            beatStep_ = bpm_ / 60.0 / sampleRate_;
         }
         if (std::isfinite(e.transport.beat)) {
             beat_ = e.transport.beat;
@@ -447,7 +450,7 @@ void Engine::renderFrame(float* left, float* right) {
             in[osc].l += s.l * g;
             in[osc].r += s.r * g;
         }
-        voice.time += 1.0 / sampleRate_;
+        voice.time += frameSeconds_;
     }
 
     Sample out{};
@@ -488,7 +491,7 @@ void Engine::process(int frames, float* left, float* right, OutBuffer&) {
         }
         --tickLeft_;
         renderFrame(left != nullptr ? left + i : nullptr, right != nullptr ? right + i : nullptr);
-        beat_ += bpm_ / 60.0 / sampleRate_;
+        beat_ += beatStep_;
     }
     // Events at or past the end of this call (a host bug, or frames == 0) apply now.
     while (e < eventCount_) {
